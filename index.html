@@ -1,0 +1,136 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>予防接種スケジュール早見 — 誕生日から接種可能日をカレンダー化</title>
+<style>
+  :root{--bg:#0f1117;--card:#1a1d27;--card2:#232734;--ink:#e8eaf0;--sub:#9aa3b8;--accent:#5b8cff;--accent2:#3ad29f;--line:#2c3142;--warn:#ffb454;--danger:#ff6b6b}
+  @media (prefers-color-scheme:light){:root{--bg:#f5f6fa;--card:#fff;--card2:#eef1f7;--ink:#1a1d27;--sub:#5a6378;--line:#e2e6ef}}
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--ink);font-family:"Hiragino Sans","Noto Sans JP",system-ui,sans-serif;line-height:1.6}
+  header{max-width:820px;margin:0 auto;padding:28px 20px 6px}
+  h1{font-size:1.5rem;margin:0 0 4px}.lead{color:var(--sub);font-size:.92rem;margin:0}
+  main{max-width:820px;margin:0 auto;padding:12px 20px 60px}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:18px;margin:16px 0}
+  label{display:block;font-size:.85rem;color:var(--sub);margin:4px 0 4px}
+  input{padding:9px 12px;background:var(--card2);border:1px solid var(--line);border-radius:8px;color:var(--ink);font-size:1rem}
+  button.act{cursor:pointer;border:none;border-radius:9px;padding:10px 18px;font-weight:600;background:var(--accent);color:#fff;margin-top:10px}
+  .btn-ghost{background:var(--card2);color:var(--ink);border:1px solid var(--line);cursor:pointer;border-radius:8px;padding:8px 12px;font-weight:600}
+  table{width:100%;border-collapse:collapse;margin-top:10px;font-size:.9rem}
+  th,td{border-bottom:1px solid var(--line);padding:8px 6px;text-align:left;vertical-align:top}
+  th{color:var(--sub);font-weight:600;font-size:.82rem}
+  td.date{font-variant-numeric:tabular-nums;white-space:nowrap}
+  tr.soon td{background:rgba(58,210,159,.1)}
+  tr.now td{background:rgba(91,140,255,.14)}
+  .tag{display:inline-block;font-size:.72rem;padding:1px 7px;border-radius:999px;margin-left:6px}
+  .tag.now{background:var(--accent);color:#fff}
+  .tag.soon{background:var(--accent2);color:#042}
+  .tag.done{background:#8884;color:var(--sub)}
+  .foot{color:var(--sub);font-size:.8rem;text-align:center;margin-top:20px}
+  .disc{color:var(--sub);font-size:.8rem;margin-top:14px;border-top:1px solid var(--line);padding-top:10px}
+</style>
+</head>
+<body>
+<header>
+  <h1>💉 予防接種スケジュール早見</h1>
+  <p class="lead">お子さんの誕生日を入れると、定期接種の「接種できるようになる時期」の目安を一覧にします。入力は端末内のみ・外部送信なし。</p>
+</header>
+<main>
+  <div class="card">
+    <label>お子さんの誕生日</label>
+    <input type="date" id="bday">
+    <button class="act" id="calc">スケジュールを出す</button>
+  </div>
+  <div class="card" id="res" style="display:none">
+    <div id="summary" style="font-weight:700;margin-bottom:6px"></div>
+    <div style="overflow-x:auto"><table id="tbl"></table></div>
+    <div style="margin-top:10px"><button class="btn-ghost" id="copy">一覧をコピー</button></div>
+    <div class="disc">※ 標準的な接種開始時期の目安です（厚労省の定期接種スケジュールを一般化したもの）。実際の接種可否・間隔・同時接種は、必ずかかりつけ医・自治体の案内に従ってください。本ツールは医療判断を行いません。</div>
+  </div>
+  <p class="foot">完全オフライン。誕生日は外部に送信されません。</p>
+</main>
+<script>
+(function(){
+  "use strict";
+  var $=function(id){return document.getElementById(id);};
+
+  // 標準的な「接種開始の目安」。offsetMonths/offsetWeeks を誕生日に足して算出。
+  // ワクチン名と標準開始時期のみ（回数・間隔は医師の案内に委ねる）。
+  var SCHEDULE=[
+    {name:"B型肝炎 (1回目)", m:2},
+    {name:"ロタウイルス (1回目)", w:6},
+    {name:"ヒブ (1回目)", m:2},
+    {name:"小児用肺炎球菌 (1回目)", m:2},
+    {name:"四種混合/五種混合 (1回目)", m:2},
+    {name:"BCG", m:5},
+    {name:"MR(麻しん風しん) 1期", m:12},
+    {name:"水痘(みずぼうそう) 1回目", m:12},
+    {name:"おたふくかぜ 1回目(任意)", m:12},
+    {name:"日本脳炎 1期(1回目)", m:36},
+    {name:"MR(麻しん風しん) 2期", m:60},
+    {name:"日本脳炎 2期", y:9},
+    {name:"二種混合(DT)", y:11},
+    {name:"HPV(子宮頸がん) 標準開始", y:12}
+  ];
+
+  function addDate(base, item){
+    var d=new Date(base.getTime());
+    if(item.w){ d.setDate(d.getDate()+item.w*7); }
+    if(item.m){ d.setMonth(d.getMonth()+item.m); }
+    if(item.y){ d.setFullYear(d.getFullYear()+item.y); }
+    return d;
+  }
+  function fmt(d){
+    return d.getFullYear()+"/"+String(d.getMonth()+1).padStart(2,"0")+"/"+String(d.getDate()).padStart(2,"0");
+  }
+  function ageLabel(item){
+    if(item.w) return "生後"+item.w+"週〜";
+    if(item.m){ return item.m>=12 ? (item.m/12)+"歳〜" : "生後"+item.m+"か月〜"; }
+    if(item.y) return item.y+"歳〜";
+    return "";
+  }
+
+  $("calc").addEventListener("click",function(){
+    var v=$("bday").value;
+    if(!v){ return; }
+    var b=new Date(v+"T00:00:00");
+    if(isNaN(b.getTime())){ return; }
+    var now=new Date(); now.setHours(0,0,0,0);
+    var soonLimit=new Date(now.getTime()); soonLimit.setMonth(soonLimit.getMonth()+1);
+
+    var rows=SCHEDULE.map(function(item){
+      var start=addDate(b,item);
+      var state = start<=now ? (start> new Date(now.getTime()-30*24*3600*1000) ? "now":"done")
+                             : (start<=soonLimit ? "soon":"future");
+      return {name:item.name, age:ageLabel(item), start:start, state:state};
+    }).sort(function(a,b2){ return a.start-b2.start; });
+
+    var nowCount=rows.filter(function(r){return r.state==="now";}).length;
+    var soonCount=rows.filter(function(r){return r.state==="soon";}).length;
+    $("summary").textContent="いま受けられる目安 "+nowCount+"件 / 1か月以内に開始 "+soonCount+"件";
+
+    var tags={now:'<span class="tag now">いま</span>',soon:'<span class="tag soon">まもなく</span>',done:'<span class="tag done">開始済</span>',future:''};
+    var html="<thead><tr><th>ワクチン</th><th>開始の目安</th><th>接種開始日(目安)</th></tr></thead><tbody>";
+    rows.forEach(function(r){
+      var cls = r.state==="now"?"now":(r.state==="soon"?"soon":"");
+      html+="<tr class='"+cls+"'><td>"+esc(r.name)+tags[r.state]+"</td><td>"+esc(r.age)+"</td><td class='date'>"+fmt(r.start)+"</td></tr>";
+    });
+    html+="</tbody>";
+    $("tbl").innerHTML=html;
+    $("res").style.display="block";
+    $("res").__rows=rows;
+    $("res").scrollIntoView({behavior:"smooth",block:"nearest"});
+  });
+
+  function esc(s){return String(s).replace(/[&<>"]/g,function(c){return{"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c];});}
+
+  $("copy").addEventListener("click",function(){
+    var rows=$("res").__rows; if(!rows)return;
+    var text="【予防接種スケジュール(目安)】\n"+rows.map(function(r){ return fmt(r.start)+"  "+r.name+"（"+r.age+"）"; }).join("\n")+"\n※実際の接種はかかりつけ医・自治体の案内に従ってください。";
+    if(navigator.clipboard){navigator.clipboard.writeText(text).then(function(){$("copy").textContent="コピーしました";setTimeout(function(){$("copy").textContent="一覧をコピー";},1500);});}
+  });
+})();
+</script>
+</body>
+</html>
